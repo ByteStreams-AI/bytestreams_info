@@ -1573,4 +1573,35 @@
 		display: block; font-size: 1.5rem; font-weight: 700;
 		letter-spacing: -0.02em; color: var(--bright);
 	}
+
+	@media (max-width: 767px) {
+		:global(.tab-nav) {
+			overflow-x: auto;
+			padding: 0 var(--space-sm);
+			scrollbar-width: none;
+		}
+
+		:global(.tab-btn) {
+			flex-shrink: 0;
+			white-space: nowrap;
+		}
+
+		:global(.admin-content) {
+			padding: var(--space-lg) var(--space-md) var(--space-3xl);
+		}
+
+		:global(.panel-header) {
+			flex-wrap: wrap;
+			gap: var(--space-sm);
+			padding: var(--space-md);
+		}
+
+		:global(.panel-body) {
+			padding: var(--space-md);
+		}
+
+		:global(.stat-card) {
+			padding: var(--space-md);
+		}
+	}
 </style>

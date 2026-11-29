@@ -439,7 +439,7 @@
 		<table class="crm-table">
 			<thead>
 				<tr>
-					<th>Business</th>
+					<th class="th-plain">Business</th>
 					<th>
 						<div class="th-filter">
 							<span>Product</span>
@@ -473,7 +473,7 @@
 							</select>
 						</div>
 					</th>
-					<th>Phone</th>
+					<th class="th-plain">Phone</th>
 					<th>
 						<div class="th-filter">
 							<span>Status</span>
@@ -516,10 +516,10 @@
 				{#each paginatedLeads as lead (lead.lead_id)}
 					<tr class="crm-row" class:crm-row--selected={selectedLead?.lead_id === lead.lead_id}>
 						<td class="crm-name">{lead.business_name}</td>
-						<td>{productLabel(lead.product)}</td>
-						<td>{businessTypeLabel(lead.business_type)}</td>
-						<td>{lead.city ?? '—'}</td>
-						<td>
+						<td class="crm-meta">{productLabel(lead.product)}</td>
+						<td class="crm-meta">{businessTypeLabel(lead.business_type)}</td>
+						<td class="crm-meta">{lead.city ?? '—'}</td>
+						<td class="crm-phone">
 							{#if lead.phone && phoneHref(lead.phone)}
 								{@const tel = phoneHref(lead.phone)!}
 								<a class="phone-link" href={tel} onclick={(e) => dialPhone(e, tel)}>{formatPhone(lead.phone)}</a>
@@ -527,13 +527,13 @@
 								{lead.phone ?? '—'}
 							{/if}
 						</td>
-						<td>
+						<td class="crm-status">
 							<span class="badge {STATUS_CLASS[lead.status] ?? ''}">
 								{STATUS_LABELS[lead.status] ?? lead.status}
 							</span>
 						</td>
-						<td>{lead.called ? 'Yes' : 'No'}</td>
-						<td>{lead.emailed ? 'Yes' : 'No'}</td>
+						<td class="crm-flag" data-label="Phoned">{lead.called ? 'Yes' : 'No'}</td>
+						<td class="crm-flag" data-label="Emailed">{lead.emailed ? 'Yes' : 'No'}</td>
 						<td class="col-edit">
 							<button class="btn-edit" onclick={() => openPanel(lead)}>Edit</button>
 						</td>
@@ -1740,4 +1740,222 @@
 	.review-status { padding: 4px 6px; border-radius: 4px; color: var(--text-muted); font-size: 0.65rem; text-transform: capitalize; }
 	.review-status--approved { color: var(--color-signal-green); }
 	.review-status--rejected { color: var(--color-error); }
+
+	/* ── Phones ───────────────────────────────────────────── */
+	@media (max-width: 767px) {
+		.crm-layout {
+			padding: var(--space-lg) var(--space-md) var(--space-2xl);
+		}
+
+		.crm-header {
+			flex-wrap: wrap;
+			align-items: center;
+			gap: var(--space-xs) var(--space-md);
+		}
+
+		.crm-header h1 {
+			flex: 1 1 auto;
+		}
+
+		.crm-count {
+			order: 3;
+			flex-basis: 100%;
+		}
+
+		.btn-add-lead {
+			min-height: 44px;
+		}
+
+		.crm-search {
+			flex: 1;
+			width: auto;
+			min-width: 0;
+			min-height: 44px;
+			font-size: 1rem;
+		}
+
+		.btn-reset-filters {
+			min-height: 44px;
+		}
+
+		/* The table becomes a list of cards, and its header row a block of filters. */
+		.crm-table-wrap {
+			overflow-x: visible;
+		}
+
+		.crm-table,
+		.crm-table thead,
+		.crm-table tbody,
+		.crm-table tr,
+		.crm-table th,
+		.crm-table td {
+			display: block;
+		}
+
+		.crm-table thead tr {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: var(--space-md);
+			padding-bottom: var(--space-md);
+			border-bottom: 1px solid var(--border-edge);
+		}
+
+		.crm-table th {
+			padding: 0;
+			border-bottom: 0;
+		}
+
+		.crm-table th.th-plain,
+		.crm-table th.col-edit {
+			display: none;
+		}
+
+		.th-filter select {
+			width: 100%;
+			min-height: 40px;
+			font-size: 0.9375rem;
+		}
+
+		.th-sort {
+			padding-left: 0;
+			text-align: left;
+		}
+
+		.crm-table tbody tr {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 2px var(--space-sm);
+			padding: var(--space-md) 0;
+			border-bottom: 1px solid var(--border-edge);
+		}
+
+		.crm-table td {
+			padding: 0;
+			border-bottom: 0;
+		}
+
+		.crm-row:hover td,
+		.crm-row--selected td {
+			background: transparent;
+		}
+
+		.crm-row--selected {
+			background: color-mix(in srgb, var(--color-stream-blue) 8%, transparent);
+		}
+
+		.crm-name {
+			flex: 1 1 100%;
+			font-size: 1rem;
+			font-weight: 600;
+		}
+
+		.crm-table td.crm-meta {
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.crm-meta + .crm-meta::before {
+			content: '·';
+			margin-right: var(--space-sm);
+		}
+
+		.crm-phone {
+			flex: 1 1 100%;
+		}
+
+		.crm-phone .phone-link {
+			display: inline-flex;
+			align-items: center;
+			min-height: 44px;
+			font-size: 1.0625rem;
+			font-weight: 600;
+		}
+
+		.crm-table td.crm-flag {
+			color: var(--text-muted);
+			font-size: 0.8125rem;
+		}
+
+		.crm-flag::before {
+			content: attr(data-label) ' ';
+		}
+
+		.crm-table td.col-edit {
+			position: static;
+			margin-left: auto;
+			background: transparent;
+		}
+
+		.btn-edit {
+			min-height: 40px;
+			padding: 8px 20px;
+			font-size: 0.875rem;
+		}
+
+		.crm-pagination {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.pagination-controls {
+			justify-content: space-between;
+		}
+
+		.pagination-controls button,
+		.pagination-controls select {
+			min-height: 44px;
+		}
+
+		/* The side panel fills the screen. */
+		.edit-panel {
+			left: 0;
+			width: auto;
+			padding: var(--space-lg) var(--space-md) var(--space-2xl);
+			border-left: 0;
+		}
+
+		.panel-title {
+			max-width: none;
+		}
+
+		.btn-close {
+			min-width: 44px;
+			min-height: 44px;
+		}
+
+		.field-list {
+			grid-template-columns: 96px 1fr;
+		}
+
+		.field-row input,
+		.field-row select,
+		.field-row textarea {
+			min-height: 44px;
+			font-size: 1rem;
+		}
+
+		/* Save stays in reach however long the form is. */
+		.panel-actions {
+			position: sticky;
+			bottom: calc(-1 * var(--space-2xl));
+			flex-wrap: wrap;
+			margin: var(--space-lg) calc(-1 * var(--space-md)) calc(-1 * var(--space-2xl));
+			padding: var(--space-md) var(--space-md) var(--space-lg);
+			border-top: 1px solid var(--border-edge);
+			background: var(--bg-carbon);
+		}
+
+		.btn-save,
+		.btn-panel-close,
+		.btn-cancel {
+			flex: 1;
+			min-height: 44px;
+		}
+
+		.research-review button {
+			width: 40px;
+			height: 40px;
+		}
+	}
 </style>

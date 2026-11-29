@@ -106,7 +106,8 @@
 
 		calendar = new Calendar(calendarEl, {
 			plugins: [dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin],
-			initialView: 'dayGridMonth',
+			// A month grid has no room for event titles on a phone, so phones open on the week's list.
+			initialView: window.innerWidth < 768 ? 'listWeek' : 'dayGridMonth',
 			headerToolbar: {
 				left: 'prev,next today',
 				center: 'title',
@@ -691,4 +692,67 @@
 	}
 
 	.btn-close:hover { color: var(--text-primary); }
+
+	@media (max-width: 767px) {
+		.cal-layout {
+			padding: var(--space-lg) var(--space-md) var(--space-2xl);
+		}
+
+		.cal-header {
+			flex-wrap: wrap;
+			gap: var(--space-sm) var(--space-md);
+		}
+
+		.cal-header-actions {
+			flex: 1 1 100%;
+			justify-content: space-between;
+		}
+
+		.cal-header-actions .btn-primary {
+			min-height: 44px;
+			padding: var(--space-sm) var(--space-lg);
+		}
+
+		.link-muted {
+			padding: var(--space-sm) 0;
+		}
+
+		.cal-wrap {
+			padding: var(--space-md) var(--space-sm);
+		}
+
+		.modal {
+			width: calc(100vw - 2 * var(--space-md));
+			max-height: calc(100dvh - 2 * var(--space-md));
+			padding: var(--space-lg) var(--space-md);
+		}
+
+		.modal form {
+			display: flex;
+			flex-direction: column;
+			gap: var(--space-md);
+		}
+
+		.field-row input[type='text'],
+		.field-row input[type='datetime-local'],
+		.field-row input[type='date'],
+		.field-row textarea {
+			min-height: 44px;
+			font-size: 1rem;
+		}
+
+		.modal-actions {
+			flex-wrap: wrap;
+		}
+
+		.modal-actions button {
+			flex: 1;
+			min-height: 44px;
+		}
+
+		.btn-close {
+			min-width: 44px;
+			min-height: 44px;
+		}
+	}
 </style>

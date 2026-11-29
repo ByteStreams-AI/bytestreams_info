@@ -585,3 +585,60 @@ the migration is applied they are only the fallback; the live list is the table.
   `src/lib/server/authorization.ts`, `src/routes/news/+page.server.ts`, `src/routes/news/+page.svelte`
 - `tests/unit/news.test.ts`, `tests/unit/news-route.test.ts`, `tests/components/news-page.test.ts`
 
+## 2026-11-28 — Phone layouts across the intranet
+
+**Agent:** Claude (Claude Code)
+
+### Summary
+
+The intranet was unusable on a phone: the top navigation was 774px wide on a 412px screen, so every page
+scrolled sideways, and almost no page had responsive rules. Every page now fits from 360px up, with no
+sideways scrolling at 360, 412, 768, 834 or 1280px.
+
+### Conventions to keep
+
+- **Breakpoints.** Page layouts switch at `max-width: 767px`. The nav switches to its menu button at
+  `max-width: 899px`, because the full row of links needs about 830px.
+- **Tap targets.** Buttons, inputs and selects are at least 40px tall on phones, 44px for primary actions.
+- **Tables on phones.** CRM and Files turn each row into a stacked card with CSS only (`display: block`
+  or `flex` on `tr`/`td` inside the media query). The markup is still one `<table>`; cells that need a
+  caption on a card carry `data-label` (CRM "Phoned" / "Emailed"). Add a class to a new `td` so the phone
+  rules can place it.
+- **Wide tables that stay tables** (CRM Admin, Portal Admin) scroll inside their own wrapper, never the page.
+
+### What changed
+
+- **Nav** (`src/lib/components/Nav.svelte`): a menu button on narrow screens opens the links, the account
+  and Sign Out as a full-width list. Wide screens are unchanged (the wrapper is `display: contents`).
+- **CRM**: the header row becomes a two-column block of filters; each lead is a card with the phone number
+  as a large tap-to-call link; the edit and add panels fill the screen with Save pinned to the bottom.
+- **Files**: stacked rows with 44px download and delete buttons.
+- **Calendar**: opens on the week list on phones (a month grid has no room for titles); the toolbar wraps;
+  the event form fits the screen.
+- **Social**: the digest and month sections sit outside `<main>` and had no side gutter on phones.
+- **CRM Admin**: its screen-reader-only header cell was absolutely positioned outside the scrolling table
+  and widened the whole page; `.table-wrap` is now `position: relative`.
+- **Portal Admin**: the tab bar scrolls sideways; panels use phone padding.
+- **Dashboard, News**: phone padding and larger tap targets.
+
+### Two fixes that also change the desktop
+
+- **Missing colour names.** Calendar, Files and CRM Admin used `--text-primary`, `--text-secondary`,
+  `--bg-surface`, `--bg-elevated`, `--color-byte-blue`, `--color-danger` and `--font-sans`, which nothing
+  defined, so those declarations were ignored (the Calendar's "+ New Event" was unstyled and its event
+  form had no background). `src/app.css` now defines them as aliases of the real tokens.
+- **FullCalendar theme.** `src/app.css` sets FullCalendar's own variables for the dark theme. Before, the
+  day-name row was white with white text on Calendar.
+
+### Not done
+
+- CRM Admin and Portal Admin tables are still tables on a phone: they scroll sideways inside their panel.
+- Checked in headless Chrome with phone emulation, not on a physical phone.
+
+### Files
+
+- `src/app.css`, `src/lib/components/Nav.svelte`
+- `src/routes/+page.svelte` and the `+page.svelte` of `crm`, `files`, `calendar`, `social`, `crm-admin`,
+  `portal-admin`, `news`
+- `tests/components/components.test.ts`
+
