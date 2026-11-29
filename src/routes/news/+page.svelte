@@ -1,10 +1,37 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '@sveltejs/kit';
 	import Nav from '$lib/components/Nav.svelte';
-	import { NEWS_CATEGORIES, NEWS_LINKS, NEWS_SOURCES, type NewsCategory } from '$lib/news';
+	import { NEWS_CATEGORIES, type NewsCategory, type NewsSource } from '$lib/news';
 
-	let { data } = $props();
+	let { data, form } = $props();
 
 	let category = $state<NewsCategory | 'all'>('all');
+
+	// Editing the source list
+	let editing = $state(false);
+	let editingId = $state<string | null>(null);
+	let removingId = $state<string | null>(null);
+	let saving = $state(false);
+
+	// Saving checks the feed, which can take a few seconds, so the button says so.
+	const submit: SubmitFunction = () => {
+		saving = true;
+		return async ({ result, update }) => {
+			await update();
+			saving = false;
+			if (result.type === 'success') {
+				editingId = null;
+				removingId = null;
+			}
+		};
+	};
+
+	function toggleEditing() {
+		editing = !editing;
+		editingId = null;
+		removingId = null;
+	}
 
 	const filters = [{ id: 'all' as const, label: 'All' }, ...NEWS_CATEGORIES];
 
@@ -24,6 +51,42 @@
 <svelte:head>
 	<title>Industry News — ByteStreams Intranet</title>
 </svelte:head>
+
+{#snippet sourceForm(source: NewsSource | null)}
+	<form method="POST" action="?/save" class="source-form" use:enhance={submit}>
+		{#if source}
+			<input type="hidden" name="id" value={source.id} />
+		{/if}
+		<label>
+			<span>Name</span>
+			<input name="name" required maxlength="80" value={source?.name ?? ''} />
+		</label>
+		<label>
+			<span>Topic</span>
+			<select name="category">
+				{#each NEWS_CATEGORIES as option (option.id)}
+					<option value={option.id} selected={option.id === source?.category}>{option.label}</option>
+				{/each}
+			</select>
+		</label>
+		<label>
+			<span>Site address</span>
+			<input name="url" required inputmode="url" placeholder="https://example.com" value={source?.url ?? ''} />
+		</label>
+		<label>
+			<span>Feed address (optional)</span>
+			<input name="feedUrl" inputmode="url" placeholder="Leave blank to look for one" value={source?.feedUrl ?? ''} />
+		</label>
+		<div class="source-form-actions">
+			<button type="submit" class="btn-primary" disabled={saving}>
+				{saving ? 'Checking…' : source ? 'Save' : 'Add site'}
+			</button>
+			{#if source}
+				<button type="button" class="btn-small" onclick={() => (editingId = null)}>Cancel</button>
+			{/if}
+		</div>
+	</form>
+{/snippet}
 
 <Nav user={data.user} />
 
@@ -76,18 +139,81 @@
 		</p>
 	{/await}
 
-	<details class="news-sources">
-		<summary>Sources ({NEWS_SOURCES.length + NEWS_LINKS.length})</summary>
+	<details class="news-sources" class:news-sources--editing={editing}>
+		<summary>Sources ({data.sources.length})</summary>
+
+		{#if data.canEdit}
+			<div class="news-sources-bar">
+				{#if data.editable}
+					<button type="button" class="btn-small" onclick={toggleEditing}>
+						{editing ? 'Done' : 'Edit sources'}
+					</button>
+				{:else}
+					<p class="news-meta">
+						Editing is off: the saved source list could not be read, so the built-in list is shown.
+					</p>
+				{/if}
+			</div>
+		{/if}
+
+		{#if form?.message}
+			<p class="news-message" class:news-message--error={!form.success} role="status">{form.message}</p>
+		{/if}
+
+		{#if editing}
+			<h2>Add a site</h2>
+			{@render sourceForm(null)}
+		{/if}
+
 		{#each NEWS_CATEGORIES as group (group.id)}
 			<h2>{group.label}</h2>
 			<ul>
-				{#each NEWS_SOURCES.filter((source) => source.category === group.id) as source (source.url)}
-					<li><a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a></li>
-				{/each}
-				{#each NEWS_LINKS.filter((link) => link.category === group.id) as link (link.url)}
+				{#each data.sources.filter((source) => source.category === group.id) as source (source.id ?? source.url)}
 					<li>
-						<a href={link.url} target="_blank" rel="noopener noreferrer">{link.name}</a>
-						<span class="news-meta">no feed, open the site</span>
+						{#if editing && source.id && editingId === source.id}
+							{@render sourceForm(source)}
+						{:else}
+							<a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a>
+							{#if !source.feedUrl}
+								<span class="news-meta">headlines not shown above</span>
+							{/if}
+							{#if editing && source.id}
+								{#if removingId === source.id}
+									<form method="POST" action="?/remove" class="source-remove" use:enhance={submit}>
+										<input type="hidden" name="id" value={source.id} />
+										<input type="hidden" name="name" value={source.name} />
+										<span class="news-meta">Remove?</span>
+										<button type="submit" class="btn-small btn-small--danger">Yes, remove</button>
+										<button type="button" class="btn-small" onclick={() => (removingId = null)}>Cancel</button>
+									</form>
+								{:else}
+									<span class="source-actions">
+										<button
+											type="button"
+											class="btn-small"
+											aria-label="Edit {source.name}"
+											onclick={() => {
+												editingId = source.id ?? null;
+												removingId = null;
+											}}
+										>
+											Edit
+										</button>
+										<button
+											type="button"
+											class="btn-small"
+											aria-label="Remove {source.name}"
+											onclick={() => {
+												removingId = source.id ?? null;
+												editingId = null;
+											}}
+										>
+											Remove
+										</button>
+									</span>
+								{/if}
+							{/if}
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -236,9 +362,119 @@
 		text-decoration: underline;
 	}
 
+	.news-sources-bar {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: var(--space-md);
+	}
+
+	.news-sources-bar p {
+		margin: 0;
+	}
+
+	.btn-small {
+		padding: 3px 10px;
+		border: 1px solid var(--border-edge);
+		border-radius: var(--radius-sm);
+		background: transparent;
+		color: var(--text-muted);
+		font: inherit;
+		font-size: 0.75rem;
+		cursor: pointer;
+	}
+
+	.btn-small:hover {
+		color: var(--text-bright);
+		border-color: var(--color-flow-blue);
+	}
+
+	.btn-small--danger {
+		color: var(--color-error);
+		border-color: var(--color-error);
+	}
+
+	.news-message {
+		margin: var(--space-md) 0 0;
+		padding: var(--space-sm) var(--space-md);
+		border: 1px solid var(--color-success);
+		border-radius: var(--radius-sm);
+		color: var(--text-bright);
+		font-size: 0.875rem;
+	}
+
+	.news-message--error {
+		border-color: var(--color-error);
+	}
+
+	.news-sources--editing ul {
+		columns: 1;
+	}
+
+	.news-sources--editing li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-sm);
+		padding: 6px 0;
+	}
+
+	.source-actions,
+	.source-remove {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-xs);
+		margin-left: auto;
+	}
+
+	.source-form {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		gap: var(--space-sm) var(--space-md);
+		width: 100%;
+		padding: var(--space-md);
+		border: 1px solid var(--border-edge);
+		border-radius: var(--radius-md);
+		background: var(--bg-carbon);
+	}
+
+	.source-form label {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		color: var(--text-muted);
+		font-size: 0.75rem;
+	}
+
+	.source-form input,
+	.source-form select {
+		padding: 6px 8px;
+		border: 1px solid var(--border-edge);
+		border-radius: var(--radius-sm);
+		background: var(--bg-void);
+		color: var(--text-bright);
+		font: inherit;
+		font-size: 0.875rem;
+	}
+
+	.source-form .btn-primary {
+		padding: 8px 18px;
+		font-size: 0.875rem;
+	}
+
+	.source-form-actions {
+		display: flex;
+		align-items: center;
+		gap: var(--space-sm);
+		grid-column: 1 / -1;
+	}
+
 	@media (max-width: 600px) {
 		.news-sources ul {
 			columns: 1;
+		}
+
+		.source-form {
+			grid-template-columns: 1fr;
 		}
 	}
 </style>

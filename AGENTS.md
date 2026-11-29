@@ -511,6 +511,7 @@ or Atom feed; nothing is stored.
 
 - `src/lib/news.ts` is the source list. `NEWS_SOURCES` are sites with a feed; `NEWS_LINKS` are sites
   without one, shown only as links under **Sources**. To follow another site, add an entry there.
+  *(Superseded the same day: see "Edit news sources from the page" below.)*
 - `src/lib/server/news.ts` (`loadNews`) fetches every feed in parallel (8 s timeout each), keeps the five
   newest items per source, merges them newest first and drops duplicate links. A source that fails is
   named on the page instead of breaking it.
@@ -537,3 +538,50 @@ or Atom feed; nothing is stored.
 - `src/lib/components/Nav.svelte` — News link; `src/app.d.ts` — `platform.caches` type
 - `tests/unit/news.test.ts`, `tests/unit/news-route.test.ts`, `tests/components/news-page.test.ts` *(new)*
 - No migration, no new dependency, no new environment variable.
+
+## 2026-11-28 — Edit news sources from the page
+
+**Agent:** Claude (Claude Code)
+
+### Summary
+
+The `/news` source list moved from code into the `news_sources` table, with Add, Edit and Remove
+controls in the page's **Sources** section. Everyone signed in can read the list; only
+`admin@bytestreams.ai` and `scotton@bytestreams.ai` can change it (`canEditNewsSources` in
+`src/lib/server/authorization.ts`). Anyone else sees no edit controls and gets a 403 from the actions.
+
+### Before it works
+
+- **Apply `developer/migrations/025_create_news_sources.sql`** to `hltmzafywzqajjzjpqva`. It creates the
+  table and seeds it with the 48 sites the page already showed. It is safe to re-run: the seed is skipped
+  once the table has rows.
+- Until then `/news` behaves as before. It shows the built-in list (`DEFAULT_NEWS_SOURCES` in
+  `src/lib/news.ts`), hides **Edit sources** and says editing is off.
+
+### How it works
+
+- `feed_url` NULL means "link only": the site is listed under Sources but its headlines are not read.
+- **Saving** (`?/save` in `src/routes/news/+page.server.ts`) checks the name, addresses and topic, refuses
+  a duplicate name or feed, and refuses a 46th feed (`MAX_NEWS_FEEDS`).
+- **A typed feed address** must serve at least one readable entry, or the save is refused.
+- **A blank feed address** makes the server look for one (`findFeedUrl` in `src/lib/server/news.ts`): the
+  `<link rel="alternate">` on the site's page, then `feed/`, `rss.xml`, `feed.xml`, `atom.xml` and
+  `index.xml` under the site address. If none works the site is saved as a link only.
+- Addresses must be public `http(s)` hosts (`validateResearchUrl`), including a feed a page advertises.
+- The headline cache address now includes a hash of the feed list, so an edit shows up on the next load
+  instead of after 30 minutes.
+- Database access is `fetchNewsSources` / `insertNewsSource` / `updateNewsSource` / `deleteNewsSource`
+  in `src/lib/server/supabase.ts`.
+
+### Keep in sync
+
+`DEFAULT_NEWS_SOURCES` and the migration's seed are the same list, and a test fails if they differ. After
+the migration is applied they are only the fallback; the live list is the table.
+
+### Files
+
+- `developer/migrations/025_create_news_sources.sql` *(new)*
+- `src/lib/news.ts`, `src/lib/server/news.ts`, `src/lib/server/supabase.ts`,
+  `src/lib/server/authorization.ts`, `src/routes/news/+page.server.ts`, `src/routes/news/+page.svelte`
+- `tests/unit/news.test.ts`, `tests/unit/news-route.test.ts`, `tests/components/news-page.test.ts`
+

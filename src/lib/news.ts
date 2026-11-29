@@ -1,8 +1,9 @@
 /**
- * Sources behind the /news page: the outside sites ByteStreams follows for its service lines.
- * To follow another site, add it to NEWS_SOURCES with its RSS or Atom feed URL.
- * Keep NEWS_SOURCES under ~45 entries: a refresh makes one outbound request per source, and a
- * Worker request is limited in how many it can make.
+ * The outside sites ByteStreams follows, shown on the /news page.
+ *
+ * The live list is the `news_sources` table, edited from the page's Sources section.
+ * DEFAULT_NEWS_SOURCES is what that table was seeded with (developer/migrations/025_create_news_sources.sql).
+ * The page falls back to it, read-only, whenever the table cannot be read.
  */
 
 export const NEWS_CATEGORIES = [
@@ -14,15 +15,18 @@ export const NEWS_CATEGORIES = [
 
 export type NewsCategory = (typeof NEWS_CATEGORIES)[number]['id'];
 
-export interface NewsLink {
+/** A refresh makes one outbound request per feed, and a Worker request is limited in how many it can make. */
+export const MAX_NEWS_FEEDS = 45;
+
+export interface NewsSource {
+	/** The news_sources row id. The built-in defaults have none. */
+	id?: string;
 	name: string;
 	/** The page a person opens. */
 	url: string;
+	/** RSS or Atom feed. Null when the site has no usable one, so its headlines are not listed. */
+	feedUrl: string | null;
 	category: NewsCategory;
-}
-
-export interface NewsSource extends NewsLink {
-	feedUrl: string;
 }
 
 export interface NewsItem {
@@ -41,7 +45,11 @@ export interface NewsResult {
 	failed: string[];
 }
 
-export const NEWS_SOURCES: NewsSource[] = [
+export function isNewsCategory(value: unknown): value is NewsCategory {
+	return NEWS_CATEGORIES.some((category) => category.id === value);
+}
+
+export const DEFAULT_NEWS_SOURCES: NewsSource[] = [
 	// Healthcare
 	{ name: 'KFF Health News Morning Briefing', url: 'https://kffhealthnews.org/morning-breakout/', feedUrl: 'https://kffhealthnews.org/morning-breakout/feed/', category: 'healthcare' },
 	{ name: 'CMS Newsroom', url: 'https://www.cms.gov/newsroom', feedUrl: 'https://www.cms.gov/newsroom/rss-feeds', category: 'healthcare' },
@@ -87,18 +95,16 @@ export const NEWS_SOURCES: NewsSource[] = [
 	{ name: 'Telnyx release notes', url: 'https://telnyx.com/release-notes', feedUrl: 'https://telnyx.com/rss.xml', category: 'voice' },
 	{ name: 'Expedite', url: 'https://www.expedite.news/', feedUrl: 'https://www.expedite.news/feed', category: 'voice' },
 	{ name: 'Restaurant Dive', url: 'https://www.restaurantdive.com/', feedUrl: 'https://www.restaurantdive.com/feeds/news/', category: 'voice' },
-	{ name: "Nation's Restaurant News", url: 'https://www.nrn.com/', feedUrl: 'https://www.nrn.com/rss.xml', category: 'voice' }
-];
+	{ name: "Nation's Restaurant News", url: 'https://www.nrn.com/', feedUrl: 'https://www.nrn.com/rss.xml', category: 'voice' },
 
-/** Sites worth following that publish no usable feed. Listed on the page as plain links. */
-export const NEWS_LINKS: NewsLink[] = [
-	{ name: 'MLN Connects (CMS weekly email)', url: 'https://www.cms.gov/training-education/medicare-learning-network/newsletter', category: 'healthcare' },
-	{ name: 'Out-Of-Pocket', url: 'https://www.outofpocket.health/', category: 'healthcare' },
-	{ name: 'HHS privacy and security email lists', url: 'https://www.hhs.gov/hipaa/for-professionals/list-serve/index.html', category: 'healthcare' },
-	{ name: 'Healthcare IT News', url: 'https://www.healthcareitnews.com/', category: 'healthcare' },
-	{ name: 'Anthropic News', url: 'https://www.anthropic.com/news', category: 'ai' },
-	{ name: 'Anthropic Engineering', url: 'https://www.anthropic.com/engineering', category: 'ai' },
-	{ name: 'Last Week in AWS (weekly email)', url: 'https://www.lastweekinaws.com/newsletter/', category: 'data' },
-	{ name: 'Vapi release notes', url: 'https://docs.vapi.ai/whats-new', category: 'voice' },
-	{ name: 'Voice AI & Voice Agents primer', url: 'https://voiceaiandvoiceagents.com/', category: 'voice' }
+	// No usable feed: listed as links only
+	{ name: 'MLN Connects (CMS weekly email)', url: 'https://www.cms.gov/training-education/medicare-learning-network/newsletter', feedUrl: null, category: 'healthcare' },
+	{ name: 'Out-Of-Pocket', url: 'https://www.outofpocket.health/', feedUrl: null, category: 'healthcare' },
+	{ name: 'HHS privacy and security email lists', url: 'https://www.hhs.gov/hipaa/for-professionals/list-serve/index.html', feedUrl: null, category: 'healthcare' },
+	{ name: 'Healthcare IT News', url: 'https://www.healthcareitnews.com/', feedUrl: null, category: 'healthcare' },
+	{ name: 'Anthropic News', url: 'https://www.anthropic.com/news', feedUrl: null, category: 'ai' },
+	{ name: 'Anthropic Engineering', url: 'https://www.anthropic.com/engineering', feedUrl: null, category: 'ai' },
+	{ name: 'Last Week in AWS (weekly email)', url: 'https://www.lastweekinaws.com/newsletter/', feedUrl: null, category: 'data' },
+	{ name: 'Vapi release notes', url: 'https://docs.vapi.ai/whats-new', feedUrl: null, category: 'voice' },
+	{ name: 'Voice AI & Voice Agents primer', url: 'https://voiceaiandvoiceagents.com/', feedUrl: null, category: 'voice' }
 ];
