@@ -405,4 +405,62 @@
 		border-color: #ef4444;
 		color: #ef4444;
 	}
+
+	@media (max-width: 767px) {
+		.files-layout {
+			padding: var(--space-lg) var(--space-md) var(--space-2xl);
+		}
+
+		.files-table,
+		.files-table tbody,
+		.files-table tr,
+		.files-table td {
+			display: block;
+		}
+
+		.files-table thead {
+			display: none;
+		}
+
+		.files-table .file-row {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 2px var(--space-sm);
+			padding: var(--space-md);
+		}
+
+		.file-row td {
+			padding: 0;
+		}
+
+		.files-table .file-name {
+			display: flex;
+			flex: 1 1 100%;
+			word-break: normal;
+			overflow-wrap: anywhere;
+		}
+
+		.file-size,
+		.file-date {
+			font-size: 0.8125rem;
+		}
+
+		.file-date::before {
+			content: '·';
+			margin-right: var(--space-sm);
+		}
+
+		.files-table .file-actions {
+			display: flex;
+			gap: var(--space-sm);
+			margin-left: auto;
+		}
+
+		.btn-icon {
+			width: 44px;
+			height: 44px;
+			font-size: 1rem;
+		}
+	}
 </style>

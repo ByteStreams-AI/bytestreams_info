@@ -323,4 +323,14 @@
 		font-size: 0.8125rem;
 		color: var(--text-faded);
 	}
+
+	@media (max-width: 767px) {
+		.dashboard {
+			padding: var(--space-lg) var(--space-md) var(--space-2xl);
+		}
+
+		.dashboard-header {
+			margin-bottom: var(--space-xl);
+		}
+	}
 </style>

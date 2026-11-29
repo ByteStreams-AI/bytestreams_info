@@ -56,6 +56,15 @@
 	--duration-emphasis: 400ms;
 	--duration-data: 600ms;
 	--ease-brand: cubic-bezier(0.4, 0, 0.2, 1);
+
+	/* --- Aliases: Calendar, Files and CRM Admin were written against these names --- */
+	--text-primary: var(--text-bright);
+	--text-secondary: var(--text-muted);
+	--bg-surface: var(--bg-carbon);
+	--bg-elevated: var(--bg-slate);
+	--color-byte-blue: var(--color-stream-blue);
+	--color-danger: var(--color-error);
+	--font-sans: var(--font-display);
 }
 
 /* --- Reduced Motion --- */
@@ -196,3 +205,71 @@ a:hover {
 	color: var(--text-bright);
 	border-color: var(--text-muted);
 }
+
+/* --- FullCalendar on the dark theme (Calendar and Social) --- */
+.fc {
+	--fc-page-bg-color: var(--bg-carbon);
+	--fc-neutral-bg-color: var(--bg-slate);
+	--fc-border-color: var(--border-edge);
+	--fc-list-event-hover-bg-color: var(--bg-slate);
+	--fc-today-bg-color: color-mix(in srgb, var(--color-stream-blue) 10%, transparent);
+}
+
+/* --- Phones --- */
+@media (max-width: 767px) {
+	h1 {
+		font-size: 1.75rem;
+	}
+
+	h2 {
+		font-size: 1.375rem;
+	}
+
+	h3 {
+		font-size: 1.125rem;
+	}
+
+	/* The calendar toolbar wraps instead of running off the screen. */
+	.fc .fc-toolbar.fc-header-toolbar {
+		flex-wrap: wrap;
+		gap: var(--space-sm);
+	}
+
+	.fc .fc-toolbar-title {
+		font-size: 1.0625rem;
+	}
+
+	.fc .fc-button {
+		min-height: 40px;
+		padding: 0.4rem 0.75rem;
+	}
+
+	.fc .fc-col-header-cell-cushion {
+		padding: 4px 0;
+		font-size: 0.75rem;
+	}
+
+	.fc .fc-daygrid-day-number {
+		padding: 2px 4px;
+		font-size: 0.8125rem;
+	}
+
+	/* Seven columns leave about 50px a day: enough for a time, not a title. */
+	.fc .fc-daygrid-event {
+		font-size: 0.625rem;
+	}
+
+	.fc .fc-daygrid-dot-event {
+		padding: 1px 0;
+	}
+
+	.fc .fc-daygrid-event-dot {
+		margin: 0 2px 0 0;
+		border-width: 3px;
+	}
+
+	.fc .fc-daygrid-dot-event .fc-event-title {
+		display: none;
+	}
+}
+

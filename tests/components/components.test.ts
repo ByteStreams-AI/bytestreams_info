@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import Nav from '$lib/components/Nav.svelte';
 import ProductCard from '$lib/components/ProductCard.svelte';
 
@@ -45,6 +45,51 @@ describe('Nav', () => {
 		render(Nav, { props: { user: mockUser } });
 		const navs = screen.getAllByRole('navigation');
 		expect(navs.length).toBeGreaterThanOrEqual(1);
+	});
+
+	it('links to every section', () => {
+		render(Nav, { props: { user: mockUser } });
+		const section = screen.getByRole('navigation', { name: 'Section' });
+		const links = [...section.querySelectorAll('a')].map((link) => [link.textContent, link.getAttribute('href')]);
+		expect(links).toEqual([
+			['CRM', '/crm'],
+			['Calendar', '/calendar'],
+			['Files', '/files'],
+			['Social', '/social'],
+			['Outreach', '/outreach'],
+			['News', '/news']
+		]);
+	});
+
+	it('opens and closes the phone menu from its button', async () => {
+		render(Nav, { props: { user: mockUser } });
+		const toggle = screen.getByRole('button', { name: 'Open menu' });
+		const menu = document.getElementById('nav-menu') as HTMLElement;
+		expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		expect(toggle).toHaveAttribute('aria-controls', 'nav-menu');
+		expect(menu).not.toHaveClass('nav-menu--open');
+
+		await fireEvent.click(toggle);
+
+		expect(screen.getByRole('button', { name: 'Close menu' })).toHaveAttribute('aria-expanded', 'true');
+		expect(menu).toHaveClass('nav-menu--open');
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Close menu' }));
+
+		expect(screen.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+		expect(menu).not.toHaveClass('nav-menu--open');
+	});
+
+	it('closes the phone menu when a section is chosen', async () => {
+		render(Nav, { props: { user: mockUser } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
+		const link = screen.getByRole('link', { name: 'Calendar' });
+		link.addEventListener('click', (event) => event.preventDefault());
+
+		await fireEvent.click(link);
+
+		expect(document.getElementById('nav-menu')).not.toHaveClass('nav-menu--open');
+		expect(screen.getByRole('button', { name: 'Open menu' })).toBeInTheDocument();
 	});
 });
 

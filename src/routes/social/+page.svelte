@@ -481,4 +481,19 @@
 	.knowledge-problems { margin: 0 0 0.5rem; padding-left: 1.1rem; }
 	.knowledge-problems li { color: var(--color-byte-amber, #e8a020); font-size: 0.85rem; }
 	.mix .chip { font-size: 0.8rem; padding: 0.15rem 0.5rem; border: 1px solid var(--border, #2a2a2a); border-radius: 999px; }
+
+	@media (max-width: 767px) {
+		.digest,
+		.month {
+			margin-inline: var(--space-md);
+		}
+
+		.digest {
+			margin-top: var(--space-md);
+		}
+
+		.month h2 {
+			font-size: 1.125rem;
+		}
+	}
 </style>
