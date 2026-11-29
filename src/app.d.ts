@@ -11,6 +11,7 @@ declare global {
 		}
 		// interface Error {}
 		interface Platform {
+			caches: CacheStorage & { default: Cache };
 			env: {
 				AI: Ai;
 				CALLER_NAME: string;

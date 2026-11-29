@@ -496,3 +496,44 @@ Nothing goes through a bulk sending service and no sender is invented.
 - The sender signs in and clicks **Connect Gmail** on `/outreach`.
 - If `OUTREACH_FROM` is a different address from the sender, replies to it must land in the sender's inbox
   (a user alias, not a Google Group), or reply detection cannot see them.
+
+## 2026-11-28 — Industry news page (`/news`)
+
+**Agent:** Claude (Claude Code)
+
+### Summary
+
+`/news` (nav: **News**) shows the latest headlines from the outside sites ByteStreams follows for its
+service lines: healthcare, AI and agents, data and cloud, voice and restaurants. It reads each site's RSS
+or Atom feed; nothing is stored.
+
+### How it works
+
+- `src/lib/news.ts` is the source list. `NEWS_SOURCES` are sites with a feed; `NEWS_LINKS` are sites
+  without one, shown only as links under **Sources**. To follow another site, add an entry there.
+- `src/lib/server/news.ts` (`loadNews`) fetches every feed in parallel (8 s timeout each), keeps the five
+  newest items per source, merges them newest first and drops duplicate links. A source that fails is
+  named on the page instead of breaking it.
+- Each feed is parsed as it downloads and the download stops after 15 entries, because some feeds are
+  over 1 MB (OpenAI, Telnyx).
+- The merged result is kept for 30 minutes in the Workers Cache API (`platform.caches.default`). Local
+  dev has no cache and refetches on every load (about 2–3 s).
+- The page streams the headlines: it renders at once with a loading line, then fills in.
+- Item links must be `http(s)`; anything else from a feed is dropped.
+
+### Limits to know
+
+- Keep `NEWS_SOURCES` under about 45 entries: a refresh makes one outbound request per source, and a
+  Worker request can only make so many (a test enforces this).
+- CMS Newsroom and Fierce Healthcare publish dates without a time zone; they are read as UTC, so those
+  items can sort a few hours early.
+- Not yet checked from Cloudflare's network: a site that blocks Cloudflare's addresses will show up under
+  "Could not load".
+
+### Files
+
+- `src/lib/news.ts`, `src/lib/server/news.ts`, `src/routes/news/+page.server.ts`,
+  `src/routes/news/+page.svelte` *(new)*
+- `src/lib/components/Nav.svelte` — News link; `src/app.d.ts` — `platform.caches` type
+- `tests/unit/news.test.ts`, `tests/unit/news-route.test.ts`, `tests/components/news-page.test.ts` *(new)*
+- No migration, no new dependency, no new environment variable.
