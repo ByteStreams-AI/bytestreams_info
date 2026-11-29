@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { loadNews, parseFeedDate, parseFeedEntries, type NewsCache } from '$lib/server/news';
-import { NEWS_CATEGORIES, NEWS_LINKS, NEWS_SOURCES, type NewsResult, type NewsSource } from '$lib/news';
+import { discoverFeedUrl, feedHasEntries, findFeedUrl, loadNews, parseFeedDate, parseFeedEntries, type NewsCache } from '$lib/server/news';
+import { DEFAULT_NEWS_SOURCES, MAX_NEWS_FEEDS, NEWS_CATEGORIES, isNewsCategory, type NewsResult, type NewsSource } from '$lib/news';
 
 const RSS = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
@@ -44,8 +45,10 @@ const ATOM = `<?xml version="1.0" encoding="utf-8"?>
 	</entry>
 </feed>`;
 
-const sourceA: NewsSource = { name: 'Source A', url: 'https://a.example/', feedUrl: 'https://a.example/feed', category: 'healthcare' };
-const sourceB: NewsSource = { name: 'Source B', url: 'https://b.example/', feedUrl: 'https://b.example/feed', category: 'ai' };
+type FeedSource = NewsSource & { feedUrl: string };
+
+const sourceA: FeedSource = { name: 'Source A', url: 'https://a.example/', feedUrl: 'https://a.example/feed', category: 'healthcare' };
+const sourceB: FeedSource = { name: 'Source B', url: 'https://b.example/', feedUrl: 'https://b.example/feed', category: 'ai' };
 
 function rss(items: Array<{ title: string; link: string; date?: string }>): string {
 	const body = items
@@ -172,7 +175,7 @@ describe('loadNews', () => {
 	});
 
 	it('names every source that could not be loaded and carries on with the rest', async () => {
-		const sources = ['rejects', 'http-error', 'not-a-feed', 'no-body', 'ok'].map((name): NewsSource => ({
+		const sources = ['rejects', 'http-error', 'not-a-feed', 'no-body', 'ok'].map((name): FeedSource => ({
 			name,
 			url: `https://${name}.example/`,
 			feedUrl: `https://${name}.example/feed`,
@@ -210,7 +213,7 @@ describe('loadNews', () => {
 	});
 
 	it('links to the anchor inside the title when the feed nests one', async () => {
-		const cms: NewsSource = { name: 'CMS Newsroom', url: 'https://www.cms.gov/newsroom', feedUrl: 'https://www.cms.gov/newsroom/rss-feeds', category: 'healthcare' };
+		const cms: FeedSource = { name: 'CMS Newsroom', url: 'https://www.cms.gov/newsroom', feedUrl: 'https://www.cms.gov/newsroom/rss-feeds', category: 'healthcare' };
 		const fetcher = fetcherFor({
 			[cms.feedUrl]: '<rss><channel><item><title><a href="/newsroom/fact-sheets/idr-gateway" hreflang="en">IDR Gateway Now Available</a></title><link>https://www.cms.gov/%3Ca%20href%3D%22/newsroom</link><pubDate>Fri, 11/20/2026 - 10:51</pubDate></item></channel></rss>'
 		});
@@ -275,6 +278,32 @@ describe('loadNews', () => {
 		expect(pulls).toBeLessThanOrEqual(5);
 	});
 
+	it('leaves out sites that have no feed', async () => {
+		const linkOnly: NewsSource = { name: 'Link only', url: 'https://link.example/', feedUrl: null, category: 'ai' };
+		const fetcher = fetcherFor({ [sourceA.feedUrl]: rss([{ title: 'Fresh', link: 'https://a.example/fresh', date: day(3) }]) });
+
+		const result = await loadNews({ fetcher, sources: [linkOnly, sourceA] });
+
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(result.failed).toEqual([]);
+		expect(result.items.map((item) => item.source)).toEqual(['Source A']);
+	});
+
+	it('reads no more feeds than one Worker request allows', async () => {
+		const many = Array.from({ length: MAX_NEWS_FEEDS + 5 }, (_, index): FeedSource => ({
+			name: `Feed ${index}`,
+			url: `https://f${index}.example/`,
+			feedUrl: `https://f${index}.example/feed`,
+			category: 'data'
+		}));
+		const fetcher = fetcherFor({});
+
+		const result = await loadNews({ fetcher, sources: many });
+
+		expect(fetcher).toHaveBeenCalledTimes(MAX_NEWS_FEEDS);
+		expect(result.failed).toHaveLength(MAX_NEWS_FEEDS);
+	});
+
 	it('returns the cached result without fetching', async () => {
 		const cachedResult: NewsResult = { generatedAt: '2026-11-28T12:00:00.000Z', items: [], failed: ['Source B'] };
 		const cache: NewsCache = {
@@ -296,9 +325,25 @@ describe('loadNews', () => {
 
 		expect(cache.put).toHaveBeenCalledTimes(1);
 		const [key, response] = vi.mocked(cache.put).mock.calls[0];
-		expect(key).toBe('https://bytestreams.info/__cache/news-v1');
+		expect(key).toMatch(/^https:\/\/bytestreams\.info\/__cache\/news-v2-[0-9a-f]+$/);
+		expect(cache.match).toHaveBeenCalledWith(key);
 		expect(response.headers.get('cache-control')).toBe('max-age=1800');
 		await expect(response.json()).resolves.toEqual(result);
+	});
+
+	it('caches under a different address once the feed list changes', async () => {
+		const keyFor = async (sources: NewsSource[]) => {
+			const cache: NewsCache = { match: vi.fn().mockResolvedValue(undefined), put: vi.fn() };
+			await loadNews({ cache, fetcher: fetcherFor({}), sources });
+			return vi.mocked(cache.match).mock.calls[0][0];
+		};
+		const linkOnly: NewsSource = { name: 'Link only', url: 'https://link.example/', feedUrl: null, category: 'ai' };
+
+		const original = await keyFor([sourceA, sourceB]);
+
+		expect(await keyFor([sourceA, sourceB, linkOnly])).toBe(original);
+		expect(await keyFor([sourceA])).not.toBe(original);
+		expect(await keyFor([sourceA, { ...sourceB, category: 'data' }])).not.toBe(original);
 	});
 
 	it('does not cache a refresh that loaded nothing', async () => {
@@ -322,39 +367,209 @@ describe('loadNews', () => {
 		expect(result.items.map((item) => item.title)).toEqual(['Fresh']);
 	});
 
-	it('uses the configured sources and the global fetch by default', async () => {
+	it('uses the built-in sources and the global fetch by default', async () => {
 		const globalFetch = vi.fn().mockRejectedValue(new Error('offline'));
 		vi.stubGlobal('fetch', globalFetch);
+		const feeds = DEFAULT_NEWS_SOURCES.filter((source) => source.feedUrl);
 
 		const result = await loadNews();
 
-		expect(globalFetch).toHaveBeenCalledTimes(NEWS_SOURCES.length);
+		expect(globalFetch).toHaveBeenCalledTimes(feeds.length);
 		expect(result.items).toEqual([]);
-		expect(result.failed).toEqual(NEWS_SOURCES.map((source) => source.name));
+		expect(result.failed).toEqual(feeds.map((source) => source.name));
 	});
 });
 
-describe('news sources', () => {
-	const categories = NEWS_CATEGORIES.map((category) => category.id) as string[];
+describe('feedHasEntries', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
 
+	it('is true for a feed with a usable entry', async () => {
+		const fetcher = fetcherFor({ [sourceA.feedUrl]: rss([{ title: 'Fresh', link: 'https://a.example/fresh' }]) });
+
+		await expect(feedHasEntries(sourceA, fetcher)).resolves.toBe(true);
+	});
+
+	it('is false for a page that is not a feed, and for an address that cannot be reached', async () => {
+		const fetcher = fetcherFor({ [sourceA.feedUrl]: '<html><body>Not a feed</body></html>' });
+
+		await expect(feedHasEntries(sourceA, fetcher)).resolves.toBe(false);
+		await expect(feedHasEntries(sourceB, fetcher)).resolves.toBe(false);
+	});
+
+	it('uses the global fetch by default', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+		await expect(feedHasEntries(sourceA)).resolves.toBe(false);
+	});
+});
+
+describe('discoverFeedUrl', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	function page(head: string): string {
+		return `<!doctype html><html><head><title>Site</title>${head}</head><body><p>Hello</p></body></html>`;
+	}
+
+	it('finds the feed a site advertises and resolves a relative address', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/blog': page(
+				'<link rel="stylesheet" href="/site.css"><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml"><link rel="alternate" type="application/atom+xml" href="/atom.xml">'
+			)
+		});
+
+		await expect(discoverFeedUrl('https://site.example/blog', fetcher)).resolves.toBe('https://site.example/feed.xml');
+		expect(fetcher).toHaveBeenCalledWith('https://site.example/blog', expect.objectContaining({
+			headers: expect.objectContaining({ accept: 'text/html,application/xhtml+xml' })
+		}));
+	});
+
+	it('finds an Atom feed', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/': page('<link type="application/atom+xml" rel="alternate" href="https://feeds.example/site.atom">')
+		});
+
+		await expect(discoverFeedUrl('https://site.example/', fetcher)).resolves.toBe('https://feeds.example/site.atom');
+	});
+
+	it('ignores links that are not an alternate feed', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/': page(
+				'<link rel="alternate" hreflang="es" href="/es/"><link rel="alternate" type="application/json" href="/feed.json"><link rel="search" type="application/rss+xml" href="/search.xml"><link rel="alternate" type="application/rss+xml">'
+			)
+		});
+
+		await expect(discoverFeedUrl('https://site.example/', fetcher)).resolves.toBeNull();
+	});
+
+	it('returns null when the site cannot be read', async () => {
+		const fetcher = fetcherFor({
+			'https://blocked.example/': new Response('Forbidden', { status: 403 }),
+			'https://empty.example/': new Response(null),
+			'https://odd.example/': page('<link rel="alternate" type="application/rss+xml" href="https://[not-a-host/feed">')
+		});
+
+		await expect(discoverFeedUrl('https://blocked.example/', fetcher)).resolves.toBeNull();
+		await expect(discoverFeedUrl('https://empty.example/', fetcher)).resolves.toBeNull();
+		await expect(discoverFeedUrl('https://odd.example/', fetcher)).resolves.toBeNull();
+		await expect(discoverFeedUrl('https://offline.example/', fetcher)).resolves.toBeNull();
+	});
+
+	it('finds a feed link that sits behind a megabyte of inline styles', async () => {
+		const fetcher = fetcherFor({
+			'https://heavy.example/': page(`<style>${'a{}'.repeat(350_000)}</style><link rel="alternate" type="application/rss+xml" href="/blog/feed/">`)
+		});
+
+		await expect(discoverFeedUrl('https://heavy.example/', fetcher)).resolves.toBe('https://heavy.example/blog/feed/');
+	});
+
+	it('uses the global fetch by default', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page('<link rel="alternate" type="application/rss+xml" href="/rss">'))));
+
+		await expect(discoverFeedUrl('https://site.example/')).resolves.toBe('https://site.example/rss');
+	});
+});
+
+describe('findFeedUrl', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	const site = { name: 'Site', url: 'https://site.example/blog', category: 'data' as const };
+	const feed = rss([{ title: 'Post', link: 'https://site.example/blog/post' }]);
+
+	function page(head: string): string {
+		return `<!doctype html><html><head>${head}</head><body></body></html>`;
+	}
+
+	it('prefers the feed the site advertises', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/blog': page('<link rel="alternate" type="application/rss+xml" href="/blog/posts.rss">'),
+			'https://site.example/blog/posts.rss': feed,
+			'https://site.example/blog/feed/': feed
+		});
+
+		await expect(findFeedUrl(site, fetcher)).resolves.toBe('https://site.example/blog/posts.rss');
+	});
+
+	it('falls back to the usual addresses when the advertised feed does not work', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/blog': page('<link rel="alternate" type="application/rss+xml" href="/broken.xml">'),
+			'https://site.example/broken.xml': '<html><body>Gone</body></html>',
+			'https://site.example/blog/rss.xml': feed,
+			'https://site.example/blog/atom.xml': feed
+		});
+
+		await expect(findFeedUrl(site, fetcher)).resolves.toBe('https://site.example/blog/rss.xml');
+	});
+
+	it('tries the usual addresses when the site page cannot be read', async () => {
+		const fetcher = fetcherFor({
+			'https://blocked.example/': new Response('Forbidden', { status: 403 }),
+			'https://blocked.example/feed/': feed
+		});
+
+		await expect(findFeedUrl({ ...site, url: 'https://blocked.example/' }, fetcher)).resolves.toBe('https://blocked.example/feed/');
+	});
+
+	it('never follows an advertised feed on a private address', async () => {
+		const fetcher = fetcherFor({
+			'https://site.example/blog': page('<link rel="alternate" type="application/rss+xml" href="http://localhost:8080/feed">'),
+			'http://localhost:8080/feed': feed
+		});
+
+		await expect(findFeedUrl(site, fetcher)).resolves.toBeNull();
+		expect(fetcher).not.toHaveBeenCalledWith('http://localhost:8080/feed', expect.anything());
+	});
+
+	it('returns null when the site has no feed anywhere it looks', async () => {
+		const fetcher = fetcherFor({ 'https://site.example/blog': page('<title>No feed here</title>') });
+
+		await expect(findFeedUrl(site, fetcher)).resolves.toBeNull();
+		expect(fetcher).toHaveBeenCalledTimes(6);
+	});
+
+	it('uses the global fetch by default', async () => {
+		vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+		await expect(findFeedUrl(site)).resolves.toBeNull();
+	});
+});
+
+describe('built-in news sources', () => {
 	it('stays small enough to refresh in one Worker request', () => {
-		expect(NEWS_SOURCES.length).toBeLessThanOrEqual(45);
+		expect(DEFAULT_NEWS_SOURCES.filter((source) => source.feedUrl).length).toBeLessThanOrEqual(MAX_NEWS_FEEDS);
 	});
 
 	it('gives every source a unique name, HTTPS addresses and a known category', () => {
-		for (const source of NEWS_SOURCES) {
+		for (const source of DEFAULT_NEWS_SOURCES) {
 			expect(source.url, source.name).toMatch(/^https:\/\//);
-			expect(source.feedUrl, source.name).toMatch(/^https:\/\//);
-			expect(categories, source.name).toContain(source.category);
+			if (source.feedUrl !== null) expect(source.feedUrl, source.name).toMatch(/^https:\/\//);
+			expect(isNewsCategory(source.category), source.name).toBe(true);
 		}
-		expect(new Set(NEWS_SOURCES.map((source) => source.name)).size).toBe(NEWS_SOURCES.length);
-		expect(new Set(NEWS_SOURCES.map((source) => source.feedUrl)).size).toBe(NEWS_SOURCES.length);
+		const names = DEFAULT_NEWS_SOURCES.map((source) => source.name.toLowerCase());
+		const feeds = DEFAULT_NEWS_SOURCES.flatMap((source) => source.feedUrl ?? []);
+		expect(new Set(names).size).toBe(names.length);
+		expect(new Set(feeds).size).toBe(feeds.length);
 	});
 
-	it('gives every feedless link an HTTPS address and a known category', () => {
-		for (const link of NEWS_LINKS) {
-			expect(link.url, link.name).toMatch(/^https:\/\//);
-			expect(categories, link.name).toContain(link.category);
+	it('is what the migration seeds the news_sources table with', () => {
+		const sql = readFileSync('developer/migrations/025_create_news_sources.sql', 'utf8');
+		const quote = (value: string | null) => (value === null ? 'NULL' : `'${value.replaceAll("'", "''")}'`);
+
+		for (const source of DEFAULT_NEWS_SOURCES) {
+			const row = `(${quote(source.name)}, ${quote(source.url)}, ${quote(source.feedUrl)}, ${quote(source.category)})`;
+			expect(sql, source.name).toContain(row);
 		}
+		expect(sql.match(/^ {4}\('/gm)).toHaveLength(DEFAULT_NEWS_SOURCES.length);
+	});
+
+	it('recognises its categories', () => {
+		expect(NEWS_CATEGORIES.every((category) => isNewsCategory(category.id))).toBe(true);
+		expect(isNewsCategory('sports')).toBe(false);
+		expect(isNewsCategory(null)).toBe(false);
 	});
 });

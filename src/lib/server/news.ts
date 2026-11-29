@@ -1,10 +1,15 @@
 import { Parser } from 'htmlparser2';
-import { NEWS_SOURCES, type NewsItem, type NewsResult, type NewsSource } from '$lib/news';
+import { DEFAULT_NEWS_SOURCES, MAX_NEWS_FEEDS, type NewsItem, type NewsResult, type NewsSource } from '$lib/news';
+import { validateResearchUrl } from '$lib/server/restaurant-research';
 
-/** A synthetic key on our own zone; the Workers Cache API needs a URL. */
-const CACHE_KEY = 'https://bytestreams.info/__cache/news-v1';
+/** A synthetic address on our own zone; the Workers Cache API needs a URL. */
+const CACHE_KEY_PREFIX = 'https://bytestreams.info/__cache/news-v2-';
 const CACHE_TTL_SECONDS = 30 * 60;
 const MAX_FEED_BYTES = 512 * 1024;
+/** Some sites put their feed link after hundreds of KB of inline styles. */
+const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+/** Where a feed usually lives when the site's page does not say, relative to the site address. */
+const COMMON_FEED_PATHS = ['feed/', 'rss.xml', 'feed.xml', 'atom.xml', 'index.xml'];
 const REQUEST_TIMEOUT_MS = 8_000;
 const ITEMS_PER_SOURCE = 5;
 /** Most feeds are newest-first but not all, so a few more entries are read than kept. */
@@ -16,6 +21,7 @@ const REQUEST_HEADERS = {
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type FeedSource = NewsSource & { feedUrl: string };
 type EntryField = 'title' | 'link' | 'date' | 'updated';
 
 /** The part of the Workers Cache API this module uses. */
@@ -136,7 +142,7 @@ export function parseFeedDate(raw: string): string | null {
 	return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
 }
 
-function toItem(entry: FeedEntry, source: NewsSource): NewsItem | null {
+function toItem(entry: FeedEntry, source: FeedSource): NewsItem | null {
 	const title = entry.title.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 	const href = (entry.anchor || entry.link).trim();
 	if (!title || !href) return null;
@@ -162,24 +168,29 @@ function newestFirst(a: NewsItem, b: NewsItem): number {
 	return (b.publishedAt ?? '').localeCompare(a.publishedAt ?? '');
 }
 
-/** Parses the feed as it downloads and stops once enough entries are in, so a 1 MB feed costs a few KB. */
-async function readFeedEntries(response: Response): Promise<FeedEntry[]> {
-	if (!response.body) return [];
-	const { entries, parser } = entryCollector(ENTRIES_TO_SCAN);
+/** Feeds `parser` the response as it downloads, stopping at `enough()` or after `maxBytes`. */
+async function streamInto(response: Response, parser: Parser, maxBytes: number, enough: () => boolean): Promise<void> {
+	if (!response.body) return;
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
 	let bytesRead = 0;
-	while (entries.length < ENTRIES_TO_SCAN && bytesRead < MAX_FEED_BYTES) {
+	while (!enough() && bytesRead < maxBytes) {
 		const { done, value } = await reader.read();
 		if (done) break;
 		bytesRead += value.byteLength;
 		parser.write(decoder.decode(value, { stream: true }));
 	}
 	await reader.cancel().catch(() => undefined);
+}
+
+/** Stops downloading once enough entries are in, so a 1 MB feed costs a few KB. */
+async function readFeedEntries(response: Response): Promise<FeedEntry[]> {
+	const { entries, parser } = entryCollector(ENTRIES_TO_SCAN);
+	await streamInto(response, parser, MAX_FEED_BYTES, () => entries.length >= ENTRIES_TO_SCAN);
 	return entries;
 }
 
-async function fetchSource(source: NewsSource, fetcher: Fetch): Promise<NewsItem[]> {
+async function fetchSource(source: FeedSource, fetcher: Fetch): Promise<NewsItem[]> {
 	const response = await fetcher(source.feedUrl, {
 		headers: REQUEST_HEADERS,
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -193,25 +204,94 @@ async function fetchSource(source: NewsSource, fetcher: Fetch): Promise<NewsItem
 	return items.sort(newestFirst).slice(0, ITEMS_PER_SOURCE);
 }
 
+/** True when the address serves an RSS or Atom feed with at least one usable entry. */
+export async function feedHasEntries(source: FeedSource, fetcher: Fetch = fetch): Promise<boolean> {
+	return fetchSource(source, fetcher).then(
+		() => true,
+		() => false
+	);
+}
+
+/** The feed a site advertises in its page head, or null when it has none or cannot be read. */
+export async function discoverFeedUrl(siteUrl: string, fetcher: Fetch = fetch): Promise<string | null> {
+	try {
+		const response = await fetcher(siteUrl, {
+			headers: { ...REQUEST_HEADERS, accept: 'text/html,application/xhtml+xml' },
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+		if (!response.ok) return null;
+
+		let href = '';
+		const parser = new Parser({
+			onopentag(name, attributes) {
+				if (href || name !== 'link' || !attributes.href) return;
+				const isFeed = /application\/(rss|atom)\+xml/i.test(attributes.type ?? '');
+				if (isFeed && /\balternate\b/i.test(attributes.rel ?? '')) href = attributes.href;
+			}
+		});
+		await streamInto(response, parser, MAX_PAGE_BYTES, () => href !== '');
+		return href ? new URL(href, response.url || siteUrl).href : null;
+	} catch {
+		return null;
+	}
+}
+
+function isPublicUrl(url: string): boolean {
+	try {
+		validateResearchUrl(url);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
- * The latest headlines from every source, newest first. Never rejects: a source that fails is
- * named in `failed`. With a cache, the merged result is reused for 30 minutes.
+ * A working feed for a site whose feed address is not known: the one its page advertises, else the
+ * first of the usual addresses that serves one. Null when none does.
+ */
+export async function findFeedUrl(site: Omit<NewsSource, 'feedUrl'>, fetcher: Fetch = fetch): Promise<string | null> {
+	const base = site.url.endsWith('/') ? site.url : `${site.url}/`;
+	const advertised = await discoverFeedUrl(site.url, fetcher);
+	const candidates = [
+		// A page can advertise any address, so a private one is never followed.
+		...(advertised && isPublicUrl(advertised) ? [advertised] : []),
+		...COMMON_FEED_PATHS.map((path) => new URL(path, base).href)
+	];
+	const works = await Promise.all(candidates.map((feedUrl) => feedHasEntries({ ...site, feedUrl }, fetcher)));
+	return candidates[works.indexOf(true)] ?? null;
+}
+
+/** The cache address changes whenever the feed list does, so an edit shows up at once. */
+function cacheKey(feeds: FeedSource[]): string {
+	const text = feeds.map((feed) => `${feed.name}|${feed.feedUrl}|${feed.category}`).join('\n');
+	let hash = 0x811c9dc5;
+	for (let index = 0; index < text.length; index += 1) {
+		hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+	}
+	return `${CACHE_KEY_PREFIX}${(hash >>> 0).toString(16)}`;
+}
+
+/**
+ * The latest headlines from every source that has a feed, newest first. Never rejects: a source
+ * that fails is named in `failed`. With a cache, the merged result is reused for 30 minutes.
  */
 export async function loadNews(
 	options: { cache?: NewsCache; fetcher?: Fetch; sources?: NewsSource[] } = {}
 ): Promise<NewsResult> {
-	const { cache, fetcher = fetch, sources = NEWS_SOURCES } = options;
+	const { cache, fetcher = fetch, sources = DEFAULT_NEWS_SOURCES } = options;
+	const feeds = sources.filter((source): source is FeedSource => Boolean(source.feedUrl)).slice(0, MAX_NEWS_FEEDS);
+	const key = cacheKey(feeds);
 
-	const cached = await cache?.match(CACHE_KEY).catch(() => undefined);
+	const cached = await cache?.match(key).catch(() => undefined);
 	if (cached) return (await cached.json()) as NewsResult;
 
-	const settled = await Promise.allSettled(sources.map((source) => fetchSource(source, fetcher)));
+	const settled = await Promise.allSettled(feeds.map((feed) => fetchSource(feed, fetcher)));
 	const seen = new Set<string>();
 	const items: NewsItem[] = [];
 	const failed: string[] = [];
 	settled.forEach((outcome, index) => {
 		if (outcome.status === 'rejected') {
-			failed.push(sources[index].name);
+			failed.push(feeds[index].name);
 			return;
 		}
 		for (const item of outcome.value) {
@@ -226,7 +306,7 @@ export async function loadNews(
 		const response = new Response(JSON.stringify(result), {
 			headers: { 'content-type': 'application/json', 'cache-control': `max-age=${CACHE_TTL_SECONDS}` }
 		});
-		await cache.put(CACHE_KEY, response).catch(() => undefined);
+		await cache.put(key, response).catch(() => undefined);
 	}
 	return result;
 }

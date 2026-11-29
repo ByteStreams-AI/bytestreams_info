@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 import { env } from '$env/dynamic/private';
 import type { Lead, LeadChange, CalendarEvent, LeadResearchFinding, ResearchReviewStatus } from '$lib/types';
 import type { ResearchFindingDraft } from '$lib/server/restaurant-research';
+import type { NewsSource } from '$lib/news';
 
 type InsertRow = Record<string, string | number | boolean | null>;
 
@@ -659,4 +660,45 @@ export async function fetchLeadsForOutreach(leadIds: string[]): Promise<Outreach
 		.in('lead_id', leadIds);
 	if (error) throw new Error(error.message);
 	return (data ?? []) as OutreachCandidate[];
+}
+
+// ── News sources ──────────────────────────────────────────────────────────────
+
+type NewsSourceFields = Omit<NewsSource, 'id'>;
+
+function newsSourceRow(source: NewsSourceFields) {
+	return { name: source.name, url: source.url, feed_url: source.feedUrl, category: source.category };
+}
+
+/** The sites shown on /news. Throws when the table is missing (migration 025 not applied). */
+export async function fetchNewsSources(): Promise<NewsSource[]> {
+	const { data, error } = await getClient()
+		.from('news_sources')
+		.select('id, name, url, feed_url, category')
+		.order('name', { ascending: true });
+	if (error) throw new Error(error.message);
+	return (data ?? []).map((row) => ({
+		id: row.id as string,
+		name: row.name as string,
+		url: row.url as string,
+		feedUrl: row.feed_url as string | null,
+		category: row.category as NewsSource['category']
+	}));
+}
+
+export async function insertNewsSource(source: NewsSourceFields, actorEmail: string): Promise<void> {
+	const { error } = await getClient()
+		.from('news_sources')
+		.insert({ ...newsSourceRow(source), created_by_email: actorEmail });
+	if (error) throw new Error(error.message);
+}
+
+export async function updateNewsSource(id: string, source: NewsSourceFields): Promise<void> {
+	const { error } = await getClient().from('news_sources').update(newsSourceRow(source)).eq('id', id);
+	if (error) throw new Error(error.message);
+}
+
+export async function deleteNewsSource(id: string): Promise<void> {
+	const { error } = await getClient().from('news_sources').delete().eq('id', id);
+	if (error) throw new Error(error.message);
 }
