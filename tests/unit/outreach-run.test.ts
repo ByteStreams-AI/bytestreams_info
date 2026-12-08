@@ -71,6 +71,7 @@ function fakeDeps(overrides: Partial<OutreachDeps> = {}): FakeDeps {
 		fetchSequences: vi.fn().mockResolvedValue([]),
 		fetchSentSteps: vi.fn().mockResolvedValue(new Map()),
 		upsertSequence: vi.fn().mockResolvedValue(undefined),
+		updateSequence: vi.fn().mockResolvedValue(undefined),
 		hasPlannedDay: vi.fn().mockResolvedValue(false),
 		recordPlannedDay: vi.fn().mockResolvedValue(undefined),
 		insertMessages: vi.fn().mockResolvedValue(undefined),
@@ -146,7 +147,9 @@ describe('checkThreads', () => {
 				threadId === 'thread-a' ? ['hello@bytestreams.ai', 'Jordan <a@clinic.example>'] : ['hello@bytestreams.ai'])
 		});
 		expect(await checkThreads(deps, settings, 'token')).toEqual([{ lead_id: 'a', state: 'replied' }]);
-		expect(deps.upsertSequence).toHaveBeenCalledWith({ lead_id: 'a', state: 'replied', stopped_reason: 'Prospect replied.' });
+		// An update, never an upsert: a partial row fails the NOT NULL check on to_email even when the lead has a sequence.
+		expect(deps.updateSequence).toHaveBeenCalledWith('a', { state: 'replied', stopped_reason: 'Prospect replied.' });
+		expect(deps.upsertSequence).not.toHaveBeenCalled();
 		expect(deps.cancelMessages).toHaveBeenCalledWith('a', 'Prospect replied.');
 		expect(deps.updateLead).toHaveBeenCalledWith('a', { status: 'followup_required' }, expect.arrayContaining(['contacted', 'new']));
 		expect(deps.addSuppression).not.toHaveBeenCalled();
@@ -158,8 +161,27 @@ describe('checkThreads', () => {
 			threadSenders: vi.fn().mockResolvedValue(['hello@bytestreams.ai', 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>'])
 		});
 		await checkThreads(deps, settings, 'token');
+		expect(deps.updateSequence).toHaveBeenCalledWith('a', { state: 'bounced', stopped_reason: 'Email bounced.' });
 		expect(deps.addSuppression).toHaveBeenCalledWith('a@clinic.example', 'bounced');
 		expect(deps.updateLead).not.toHaveBeenCalled();
+	});
+
+	it('keeps checking the other threads when one cannot be read or stopped', async () => {
+		const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const deps = fakeDeps({
+			fetchSequences: vi.fn().mockResolvedValue([sequence('unreadable'), sequence('unstoppable'), sequence('c')]),
+			threadSenders: vi.fn().mockImplementation(async (_token, threadId) => {
+				if (threadId === 'thread-unreadable') throw new Error('Gmail returned HTTP 500');
+				return ['hello@bytestreams.ai', 'Jordan <reply@clinic.example>'];
+			}),
+			updateSequence: vi.fn().mockImplementation(async (leadId) => {
+				if (leadId === 'unstoppable') throw 'null value in column "to_email"';
+			})
+		});
+		expect(await checkThreads(deps, settings, 'token')).toEqual([{ lead_id: 'c', state: 'replied' }]);
+		expect(logged).toHaveBeenCalledWith(expect.stringContaining('lead unreadable: Gmail returned HTTP 500'));
+		expect(logged).toHaveBeenCalledWith(expect.stringContaining('lead unstoppable: null value in column "to_email"'));
+		logged.mockRestore();
 	});
 });
 
@@ -203,7 +225,20 @@ describe('sendDue', () => {
 		});
 		expect(await sendDue(deps, settings, 'token', NOW)).toEqual({ sent: 0, failed: 0, skipped: 1 });
 		expect(deps.sendMessage).not.toHaveBeenCalled();
+		expect(deps.updateSequence).toHaveBeenCalledWith('old', { state: 'replied', stopped_reason: 'Prospect replied.' });
 		expect(deps.finishMessage).toHaveBeenCalledWith('msg-old-2', { status: 'skipped', error: 'Prospect replied.' });
+	});
+
+	it('fails a follow-up whose thread cannot be checked, and still sends the rest of the batch', async () => {
+		const deps = fakeDeps({
+			claimDue: vi.fn().mockResolvedValue([message('old', 2), message('new-1', 1)]),
+			fetchSequences: vi.fn().mockResolvedValue([sequence('old')]),
+			threadSenders: vi.fn().mockRejectedValue(new Error('Gmail returned HTTP 500'))
+		});
+		expect(await sendDue(deps, settings, 'token', NOW)).toEqual({ sent: 1, failed: 1, skipped: 0 });
+		expect(deps.finishMessage).toHaveBeenCalledWith('msg-old-2', { status: 'failed', error: 'Gmail returned HTTP 500' });
+		expect(deps.sendMessage).toHaveBeenCalledOnce();
+		expect(deps.finishMessage).toHaveBeenCalledWith('msg-new-1-1', { status: 'sent', gmail_message_id: 'gmail-1' });
 	});
 
 	it('skips suppressed addresses, inactive sequences and duplicate first emails', async () => {
@@ -236,5 +271,22 @@ describe('tick', () => {
 		const deps = fakeDeps({ fetchCandidates: vi.fn().mockResolvedValue([candidate('new-1')]) });
 		expect(await tick(deps, settings, NOW)).toEqual({ stopped: [], planned: 1, sent: 0, failed: 0, skipped: 0 });
 		expect(deps.accessToken).toHaveBeenCalledOnce();
+	});
+
+	it('stops a bounced sequence and still sends the approved mail waiting behind it', async () => {
+		const sequences = [sequence('bounced'), sequence('ok')];
+		const deps = fakeDeps({
+			hasPlannedDay: vi.fn().mockResolvedValue(true),
+			fetchSequences: vi.fn().mockResolvedValue(sequences),
+			threadSenders: vi.fn().mockImplementation(async (_token, threadId) =>
+				threadId === 'thread-bounced'
+					? ['hello@bytestreams.ai', 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>']
+					: ['hello@bytestreams.ai']),
+			claimDue: vi.fn().mockResolvedValue([message('ok', 2), message('new-1', 1)])
+		});
+		expect(await tick(deps, settings, NOW)).toEqual({
+			stopped: [{ lead_id: 'bounced', state: 'bounced' }], planned: 0, sent: 2, failed: 0, skipped: 0
+		});
+		expect(deps.cancelMessages).toHaveBeenCalledWith('bounced', 'Email bounced.');
 	});
 });

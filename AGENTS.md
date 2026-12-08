@@ -642,3 +642,56 @@ sideways scrolling at 360, 412, 768, 834 or 1280px.
   `portal-admin`, `news`
 - `tests/components/components.test.ts`
 
+## 2026-12-08 — Outreach halted for six days by one bounce
+
+**Agent:** Claude (Claude Code)
+
+### Summary
+
+Every outreach cron run failed from 2026-12-02 06:30 Central until this fix. One address bounced, the
+run tried to mark its sequence bounced, and that write failed on every run, before planning or sending.
+Nothing was planned by the cron for four sending days and 23 approved emails sat unsent.
+
+### Cause
+
+`stopSequence` (and the page's **Stop** and **Opt out** actions) changed a sequence with
+`upsert({ lead_id, state, stopped_reason })`. Postgres checks NOT NULL on the row an upsert proposes
+before it looks for the conflict, so the missing `to_email` failed with `23502` even though the lead
+already had a sequence. The unit test mocked the database call and asserted the partial row, so it passed.
+
+### Changes
+
+- `updateOutreachSequence(leadId, { state, stopped_reason })` in `src/lib/server/supabase.ts` is a plain
+  UPDATE. `stopSequence` uses it through the new `updateSequence` dependency; so do `?/stop` and
+  `?/optOut`. `upsertOutreachSequence` now requires `to_email` in its type and is only for a send.
+- `checkThreads` catches an error per sequence, logs it and goes on. That sequence's follow-up is still
+  safe: `sendDue` checks the thread again before sending and fails the message if it cannot.
+- `sendDue` runs its pre-send checks inside the per-message `try`. A claimed message is already
+  `sending`; an error outside the `try` left it and the rest of the batch in that status for good.
+
+### Rules to keep
+
+- Change an existing sequence with `updateOutreachSequence`. Never upsert a partial row into a table
+  with NOT NULL columns.
+- `src/lib/server/supabase.ts` and `src/routes/outreach/**` are excluded from coverage and have no
+  tests, so a wrong query there is only caught in production.
+- To see why a run failed: `npx wrangler tail bytestreams-intranet --format json` across a quarter-hour
+  mark between 12:00 and 17:45 UTC on a weekday. Worker logs are not kept, so there is no history.
+- A healthy run refreshes the sender's row in `google_calendar_tokens` hourly and writes one
+  `outreach_plan_days` row per sending day at about 13:00 UTC. A missing plan day means runs are failing.
+
+### Open
+
+- **Late approvals send at 06:00.** Approving after the last run (17:45 UTC) gives send times that
+  afternoon, so everything goes at the first run next morning, 06:00 Central in winter, not 09:00–11:30.
+- **An unapproved day is stranded.** `/outreach` lists only rows planned for today, **Approve all** only
+  approves those, and `(lead_id, step)` is unique, so a day that is planned but not approved can be
+  neither seen nor planned again.
+- **Failures are silent.** Nothing on `/outreach` shows that runs are failing or when one last succeeded.
+- **Queued bodies are fixed at plan time.** A copy change does not reach emails already planned.
+
+### Files
+
+- `src/lib/server/supabase.ts`, `src/lib/server/outreach-run.ts`, `src/lib/server/outreach-service.ts`,
+  `src/routes/outreach/+page.server.ts`
+- `tests/unit/outreach-run.test.ts`

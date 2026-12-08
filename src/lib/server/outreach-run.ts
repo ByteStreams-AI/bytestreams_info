@@ -47,7 +47,9 @@ export interface OutreachDeps {
 	addSuppression(email: string, reason: 'opted_out' | 'bounced' | 'manual'): Promise<void>;
 	fetchSequences(states: OutreachSequenceState[]): Promise<OutreachSequenceRow[]>;
 	fetchSentSteps(leadIds: string[]): Promise<Map<string, number>>;
-	upsertSequence(row: Partial<OutreachSequenceRow> & { lead_id: string }): Promise<void>;
+	upsertSequence(row: Partial<OutreachSequenceRow> & { lead_id: string; to_email: string }): Promise<void>;
+	/** Changes an existing sequence. Stops go through this: an upsert needs the whole row. */
+	updateSequence(leadId: string, fields: Pick<OutreachSequenceRow, 'state' | 'stopped_reason'>): Promise<void>;
 	hasPlannedDay(day: string): Promise<boolean>;
 	recordPlannedDay(day: string, count: number): Promise<void>;
 	insertMessages(rows: Omit<OutreachMessageRow, 'message_id' | 'sent_at' | 'error' | 'leads'>[]): Promise<void>;
@@ -84,7 +86,7 @@ function ownAddresses(settings: OutreachSettings): string[] {
 
 /** Stops a sequence after a reply, bounce or opt-out, and cancels what it had queued. */
 async function stopSequence(deps: OutreachDeps, sequence: OutreachSequenceRow, state: 'replied' | 'bounced', reason: string): Promise<void> {
-	await deps.upsertSequence({ lead_id: sequence.lead_id, state, stopped_reason: reason });
+	await deps.updateSequence(sequence.lead_id, { state, stopped_reason: reason });
 	await deps.cancelMessages(sequence.lead_id, reason);
 	if (state === 'bounced') {
 		await deps.addSuppression(sequence.to_email, 'bounced');
@@ -98,10 +100,16 @@ export async function checkThreads(deps: OutreachDeps, settings: OutreachSetting
 	const stopped: TickReport['stopped'] = [];
 	for (const sequence of await deps.fetchSequences(['active'])) {
 		if (!sequence.gmail_thread_id) continue;
-		const outcome = classifyThread(await deps.threadSenders(token, sequence.gmail_thread_id), ownAddresses(settings));
-		if (outcome === 'none') continue;
-		await stopSequence(deps, sequence, outcome, outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
-		stopped.push({ lead_id: sequence.lead_id, state: outcome });
+		try {
+			const outcome = classifyThread(await deps.threadSenders(token, sequence.gmail_thread_id), ownAddresses(settings));
+			if (outcome === 'none') continue;
+			await stopSequence(deps, sequence, outcome, outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
+			stopped.push({ lead_id: sequence.lead_id, state: outcome });
+		} catch (error) {
+			// One thread that cannot be read or stopped must not hold up everyone else's mail.
+			// Its own follow-up is still safe: sendDue re-checks the thread and fails that message.
+			console.error(`outreach: thread check failed for lead ${sequence.lead_id}: ${error instanceof Error ? error.message : String(error)}`);
+		}
 	}
 	return stopped;
 }
@@ -187,21 +195,23 @@ export async function sendDue(
 			report.skipped += 1;
 		};
 
-		if (suppressed.has(message.to_email.toLowerCase())) { await skip('Address is suppressed.'); continue; }
-		if (message.step > 1) {
-			if (!sequence || sequence.state !== 'active' || !sequence.gmail_thread_id) { await skip('Sequence is not active.'); continue; }
-			const outcome = classifyThread(await deps.threadSenders(token, sequence.gmail_thread_id), ownAddresses(settings));
-			if (outcome !== 'none') {
-				await stopSequence(deps, sequence, outcome, outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
-				await skip(outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
+		// A claimed message is already 'sending'. The checks sit inside the try so an error in one
+		// marks that message failed instead of leaving it, and the rest of the batch, claimed for good.
+		try {
+			if (suppressed.has(message.to_email.toLowerCase())) { await skip('Address is suppressed.'); continue; }
+			if (message.step > 1) {
+				if (!sequence || sequence.state !== 'active' || !sequence.gmail_thread_id) { await skip('Sequence is not active.'); continue; }
+				const outcome = classifyThread(await deps.threadSenders(token, sequence.gmail_thread_id), ownAddresses(settings));
+				if (outcome !== 'none') {
+					await stopSequence(deps, sequence, outcome, outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
+					await skip(outcome === 'replied' ? 'Prospect replied.' : 'Email bounced.');
+					continue;
+				}
+			} else if (sequence) {
+				await skip('Lead already has a sequence.');
 				continue;
 			}
-		} else if (sequence) {
-			await skip('Lead already has a sequence.');
-			continue;
-		}
 
-		try {
 			const raw = buildRawMessage({
 				from: settings.from,
 				to: message.to_email,
