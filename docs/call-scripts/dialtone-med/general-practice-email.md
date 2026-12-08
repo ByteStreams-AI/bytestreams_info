@@ -23,23 +23,29 @@ Placeholders: `[first_name]`, `[practice_name]`, `[city]`, `[Your Name]`, `[Day/
 > to finish the request: move an appointment, pay a balance, update their insurance. Refill requests go to
 > your team in the patient's own words, and balances and medications are never said aloud.
 >
+> It also takes the "has my prior authorization come through yet?" calls. The patient hears the status only,
+> never the drug or procedure, and gets the details by text. The status comes from AuthPulse, our prior-auth
+> tracker, which is in early access. It puts every open request on a deadline clock and flags late decisions
+> and approvals about to expire.
+>
 > Would a 15-minute demo be worth it? You'd hear it handle a patient call.
 >
 > [Your Name]
 > DialTone.Med
 
-## Email 2: Prior-Auth Angle (Day 4)
+## Email 2: AuthPulse in More Detail (Day 4)
 
 **Subject:** `re: phones at [practice_name]` (send as a reply in the same thread)
 
 > Hi [first_name],
 >
-> One more thought. For a lot of practices the heaviest calls aren't scheduling. They're "has my prior
-> authorization come through yet?"
+> One more thought on prior auths. The form takes minutes. The hours go to chasing status, watching
+> deadlines, and denials nobody has time to appeal.
 >
-> Our agent answers those calls with the status only ("one approved, one in review"), never the drug or
-> procedure, and texts the details. The status comes from AuthPulse, our prior-auth tracker, which is in early
-> access. It puts every request on a deadline clock and flags late decisions and approvals about to expire.
+> AuthPulse, our tracker (in early access), keeps every request [practice_name] is waiting on in one list,
+> sorted by what needs attention first. It flags denials sent without a specific reason and keeps each
+> request's timeline, a record you can take to the plan. Your team keeps submitting the way it does today,
+> and teams that fax can add an assistant that builds the packet and sends it.
 >
 > Worth 15 minutes to see both?
 >

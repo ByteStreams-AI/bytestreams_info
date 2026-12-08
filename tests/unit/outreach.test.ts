@@ -73,6 +73,16 @@ describe('renderEmail', () => {
 		expect(derm.body).toContain('For a dermatology practice');
 	});
 
+	it('says AuthPulse is in early access wherever it is named', () => {
+		expect(renderEmail(lead, 1, config).body).toContain('prior authorization');
+		for (const type of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
+			for (const step of [1, 2, 3] as const) {
+				const { body } = renderEmail({ ...lead, business_type: type }, step, config);
+				if (body.includes('AuthPulse')) expect(body).toContain('early access');
+			}
+		}
+	});
+
 	it('never quotes a price or a placeholder in any template', () => {
 		for (const type of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) {
 			for (const step of [1, 2, 3] as const) {
