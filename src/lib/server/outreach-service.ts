@@ -66,6 +66,7 @@ export function outreachDeps(settings: OutreachSettings): OutreachDeps {
 		fetchSequences: db.fetchOutreachSequences,
 		fetchSentSteps: db.fetchSentSteps,
 		upsertSequence: db.upsertOutreachSequence,
+		updateSequence: db.updateOutreachSequence,
 		hasPlannedDay: db.hasPlannedDay,
 		recordPlannedDay: db.recordPlannedDay,
 		insertMessages: db.insertOutreachMessages,

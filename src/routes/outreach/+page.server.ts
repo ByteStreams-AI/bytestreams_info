@@ -11,7 +11,7 @@ import {
 	hasPlannedDay,
 	retryOutreachMessage,
 	skipOutreachMessage,
-	upsertOutreachSequence
+	updateOutreachSequence
 } from '$lib/server/supabase';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -98,7 +98,7 @@ export const actions: Actions = {
 		const email = text(form, 'email');
 		if (!leadId || !email) return fail(400, { message: 'Missing lead or email.' });
 		await addOutreachSuppression(email, 'opted_out', locals.user.email);
-		await upsertOutreachSequence({ lead_id: leadId, state: 'opted_out', stopped_reason: `Opted out (recorded by ${locals.user.email}).` });
+		await updateOutreachSequence(leadId, { state: 'opted_out', stopped_reason: `Opted out (recorded by ${locals.user.email}).` });
 		await cancelOutreachMessages(leadId, 'Opted out.');
 		return { message: `${email} will never be emailed again.` };
 	},
@@ -107,7 +107,7 @@ export const actions: Actions = {
 		if (!locals.user) throw error(401, 'Unauthorized');
 		const leadId = text(await request.formData(), 'lead_id');
 		if (!leadId) return fail(400, { message: 'Missing lead.' });
-		await upsertOutreachSequence({ lead_id: leadId, state: 'stopped', stopped_reason: `Stopped by ${locals.user.email}.` });
+		await updateOutreachSequence(leadId, { state: 'stopped', stopped_reason: `Stopped by ${locals.user.email}.` });
 		await cancelOutreachMessages(leadId, `Stopped by ${locals.user.email}.`);
 		return { message: 'Sequence stopped.' };
 	}

@@ -518,8 +518,25 @@ export async function fetchSentSteps(leadIds: string[]): Promise<Map<string, num
 	return steps;
 }
 
-export async function upsertOutreachSequence(row: Partial<OutreachSequenceRow> & { lead_id: string }): Promise<void> {
+/**
+ * Creates a lead's sequence, or replaces its fields after a send. `to_email` is required:
+ * Postgres checks NOT NULL on the row an upsert proposes before it looks for the conflict,
+ * so a row without it fails (23502) even when the lead already has a sequence. To change an
+ * existing sequence, use updateOutreachSequence.
+ */
+export async function upsertOutreachSequence(
+	row: Partial<OutreachSequenceRow> & { lead_id: string; to_email: string }
+): Promise<void> {
 	const { error } = await getClient().from('outreach_sequences').upsert(row, { onConflict: 'lead_id' });
+	if (error) throw new Error(error.message);
+}
+
+/** Changes a lead's existing sequence: a reply, a bounce, an opt-out or a manual stop. */
+export async function updateOutreachSequence(
+	leadId: string,
+	fields: Pick<OutreachSequenceRow, 'state' | 'stopped_reason'>
+): Promise<void> {
+	const { error } = await getClient().from('outreach_sequences').update(fields).eq('lead_id', leadId);
 	if (error) throw new Error(error.message);
 }
 
