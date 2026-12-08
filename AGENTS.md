@@ -695,3 +695,30 @@ already had a sequence. The unit test mocked the database call and asserted the 
 - `src/lib/server/supabase.ts`, `src/lib/server/outreach-run.ts`, `src/lib/server/outreach-service.ts`,
   `src/routes/outreach/+page.server.ts`
 - `tests/unit/outreach-run.test.ts`
+
+## 2026-12-08 — Outreach sequences table: wrapping and phone layout
+
+**Agent:** Claude (Claude Code)
+
+### Summary
+
+On `/outreach` the Sequences table broke "Stop", "Opted out", "In sequence" and the date mid-word
+("Sto/p", "12/8/202/6"). Every cell had `overflow-wrap: anywhere`, which lets a cell shrink to one
+character, so the browser squeezed the short columns to make room for the name and email.
+
+### Changes (`src/routes/outreach/+page.svelte`)
+
+- Each `td` has a class (`seq-practice`, `seq-email`, `seq-state`, `seq-date`, `seq-actions`). Only the
+  practice and email may break mid-word; state, date and actions are `white-space: nowrap`.
+- **1000px and wider:** a table, with the email on one line. The practice name wraps at its spaces.
+- **Below 1000px:** each sequence is a stacked card (practice, email, then state, date and actions on one
+  line), the same CSS-only pattern as Files. The date is hidden at 640px and below, as before.
+- The actions `td` was `display: flex`, which took it out of the table row and put its bottom border
+  under the buttons instead of on the row line. The flex box is now a `div` inside the cell.
+
+### Convention to keep
+
+Do not put `overflow-wrap: anywhere` on every cell of a table. Put it on the cells whose text may break
+mid-word and `white-space: nowrap` on short ones (dates, states, buttons).
+
+Checked in headless Chrome at 1160, 1000, 760, 412 and 360px, not on a physical phone.
