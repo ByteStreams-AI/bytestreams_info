@@ -143,24 +143,26 @@
 				<tbody>
 					{#each data.sequences as sequence (sequence.lead_id)}
 						<tr>
-							<td>{sequence.leads?.business_name ?? '—'}</td>
-							<td>{sequence.to_email}</td>
-							<td><span class="state state--{sequence.state}">{STATE_LABEL[sequence.state] ?? sequence.state}</span></td>
-							<td>{sequence.last_sent_at ? new Date(sequence.last_sent_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago' }) : '—'}</td>
-							<td class="row-actions">
-								{#if sequence.state === 'active'}
-									<form method="POST" action="?/stop" use:enhance>
-										<input type="hidden" name="lead_id" value={sequence.lead_id} />
-										<button class="btn-small">Stop</button>
-									</form>
-								{/if}
-								{#if sequence.state !== 'opted_out' && sequence.state !== 'bounced'}
-									<form method="POST" action="?/optOut" use:enhance>
-										<input type="hidden" name="lead_id" value={sequence.lead_id} />
-										<input type="hidden" name="email" value={sequence.to_email} />
-										<button class="btn-small" title="They asked not to be emailed">Opted out</button>
-									</form>
-								{/if}
+							<td class="seq-practice">{sequence.leads?.business_name ?? '—'}</td>
+							<td class="seq-email">{sequence.to_email}</td>
+							<td class="seq-state"><span class="state state--{sequence.state}">{STATE_LABEL[sequence.state] ?? sequence.state}</span></td>
+							<td class="seq-date">{sequence.last_sent_at ? new Date(sequence.last_sent_at).toLocaleDateString('en-US', { timeZone: 'America/Chicago' }) : '—'}</td>
+							<td class="seq-actions">
+								<div class="row-actions">
+									{#if sequence.state === 'active'}
+										<form method="POST" action="?/stop" use:enhance>
+											<input type="hidden" name="lead_id" value={sequence.lead_id} />
+											<button class="btn-small">Stop</button>
+										</form>
+									{/if}
+									{#if sequence.state !== 'opted_out' && sequence.state !== 'bounced'}
+										<form method="POST" action="?/optOut" use:enhance>
+											<input type="hidden" name="lead_id" value={sequence.lead_id} />
+											<input type="hidden" name="email" value={sequence.to_email} />
+											<button class="btn-small" title="They asked not to be emailed">Opted out</button>
+										</form>
+									{/if}
+								</div>
 							</td>
 						</tr>
 					{/each}
@@ -194,19 +196,38 @@
 	.message-meta, .message-subject { color: var(--text-muted); font-size: 0.8rem; overflow-wrap: anywhere; }
 	.message-body { grid-column: 1 / -1; white-space: pre-wrap; font-family: inherit; font-size: 0.85rem; background: var(--bg-carbon); padding: var(--space-md); border-radius: 4px; margin: 0; }
 	.message--failed .message-meta { color: var(--color-error); }
-	.btn-small { padding: 4px 10px; border: 1px solid var(--border-edge); border-radius: 4px; background: transparent; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; }
+	.btn-small { padding: 4px 10px; border: 1px solid var(--border-edge); border-radius: 4px; background: transparent; color: var(--text-muted); font-size: 0.8rem; cursor: pointer; white-space: nowrap; }
 	.btn-small:hover { color: var(--text-bright); background: var(--bg-slate); }
 	.sequences { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 	.sequences th { text-align: left; color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; padding: var(--space-sm); border-bottom: 1px solid var(--border-edge); }
-	.sequences td { padding: var(--space-sm); border-bottom: 1px solid var(--border-edge); overflow-wrap: anywhere; }
+	.sequences td { padding: var(--space-sm); border-bottom: 1px solid var(--border-edge); }
+	/* `anywhere` lets a cell shrink to one character, so the browser squeezes that cell first.
+	   Only the practice and email get it; the short cells stay on one line. */
+	.seq-practice, .seq-email { overflow-wrap: anywhere; }
+	.seq-state, .seq-date, .seq-actions { white-space: nowrap; }
 	.row-actions { display: flex; gap: 4px; justify-content: flex-end; }
 	.state { font-size: 0.75rem; font-weight: 600; }
 	.state--replied { color: var(--color-signal-green); }
 	.state--bounced, .state--opted_out { color: var(--color-error); }
 	.state--active { color: var(--color-info); }
 	button:disabled { opacity: 0.45; cursor: not-allowed; }
+	/* The table needs about 1000px to keep a whole address on one line. */
+	@media (min-width: 1000px) {
+		.seq-email { white-space: nowrap; }
+	}
+	/* Below that each sequence is a stacked card: practice, email, then state, date and actions on one line. */
+	@media (max-width: 999px) {
+		.sequences, .sequences tbody, .sequences tr, .sequences td { display: block; }
+		.sequences thead { display: none; }
+		.sequences tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-sm); padding: var(--space-sm) 0; border-bottom: 1px solid var(--border-edge); }
+		.sequences td { padding: 0; border: 0; }
+		.seq-practice, .seq-email { flex: 1 1 100%; }
+		.seq-practice { font-weight: 600; }
+		.seq-email, .seq-date { color: var(--text-muted); }
+		.seq-actions { margin-left: auto; }
+	}
 	@media (max-width: 640px) {
 		.outreach { padding: var(--space-lg) var(--space-md); }
-		.sequences th:nth-child(4), .sequences td:nth-child(4) { display: none; }
+		.sequences .seq-date { display: none; }
 	}
 </style>
